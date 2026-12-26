@@ -658,7 +658,7 @@ const ProductDetail = () => {
     );
   }
 
-  if (productLoaded && !product) {
+  if (productLoaded && (!product || product.isActive === false)) {
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center px-4">
         <h2 className="text-xl font-semibold mb-4">Product not found</h2>

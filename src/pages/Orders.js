@@ -607,14 +607,8 @@ const Orders = () => {
     : activeItemsTotalAmount;
   const replacePaidAmount = Number(replaceItem?.paidAmount || 0);
   const otherItemsPaidAmount = Math.max(0, activeItemsPaidAmount - replacePaidAmount);
-  const walletAfterOldPaymentReversal = walletBalance + replacePaidAmount;
-  const replacementWillBePaid = replacementSubtotal > 0 && walletAfterOldPaymentReversal >= replacementSubtotal;
-  const replacementPaidAmount = replacementWillBePaid ? replacementSubtotal : 0;
-  const replacementProjectedPaidAmount = otherItemsPaidAmount + replacementPaidAmount;
-  const replacementRemainingBalance = Math.max(0, replacementOrderTotal - replacementProjectedPaidAmount);
-  const projectedWalletBalance = replacementWillBePaid
-    ? walletAfterOldPaymentReversal - replacementSubtotal
-    : walletAfterOldPaymentReversal;
+  const projectedWalletBalance = walletBalance + replacePaidAmount;
+  const replacementRemainingBalance = Math.max(0, replacementOrderTotal - otherItemsPaidAmount);
   const replacementReadyForSummary = Boolean(
     selectedReplacementProduct && (activeReplacementVariations.length === 0 || replacementVariationId)
   );
@@ -1161,7 +1155,7 @@ const Orders = () => {
                   const due = Math.max(0, Number(item.subtotal || 0) - Number(item.paidAmount || 0));
                   const fulfillmentDisplay = getItemFulfillmentDisplay(item);
                   const quantityChangeDisabled = (
-                    updatingQuantityItemId === item._id ||
+                    item.requiresReplacement || updatingQuantityItemId === item._id ||
                     lockedOrderStatuses.has(activeOrder.status) ||
                     ['delivered', 'completed'].includes(item.fulfillmentStatus || 'pending')
                   );
@@ -1234,10 +1228,10 @@ const Orders = () => {
                           <button
                             type="button"
                             onClick={() => handlePayItem(item)}
-                            disabled={due <= 0 || payingItemId === item._id}
+                            disabled={item.requiresReplacement || due <= 0 || payingItemId === item._id}
                             className="rounded-full bg-orange-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:bg-orange-300"
                           >
-                            {due <= 0 ? 'Paid' : payingItemId === item._id ? 'Paying...' : `Pay ${formatCurrency(due)}`}
+                            {due <= 0 ? 'Paid' : item.requiresReplacement ? 'Replace first' : payingItemId === item._id ? 'Paying...' : `Pay ${formatCurrency(due)}`}
                           </button>
                         </div>
                       </td>
@@ -1265,7 +1259,7 @@ const Orders = () => {
               const fulfillmentDisplay = getItemFulfillmentDisplay(item);
               const cardStyle = getMobileProductCardStyle(index);
               const quantityChangeDisabled = (
-                updatingQuantityItemId === item._id ||
+                item.requiresReplacement || updatingQuantityItemId === item._id ||
                 lockedOrderStatuses.has(activeOrder.status) ||
                 ['delivered', 'completed'].includes(item.fulfillmentStatus || 'pending')
               );
@@ -1274,6 +1268,7 @@ const Orders = () => {
                   <div className="flex items-start justify-between gap-2 sm:gap-3">
                     <div>
                       <p className="text-sm font-bold leading-5 text-slate-950 sm:text-base">{item.productName}</p>
+                      {item.requiresReplacement && <span className="text-xs font-bold text-rose-700">Out of Market</span>}
                       <p className="mt-0.5 text-[10px] text-slate-500 sm:mt-1 sm:text-xs">{formatDate(item.addedAt || activeOrder.createdAt)} • Qty {item.quantity}</p>
                     </div>
                     <p className="text-sm font-bold text-slate-950 sm:text-base">{formatCurrency(item.subtotal)}</p>
@@ -1329,10 +1324,10 @@ const Orders = () => {
                     <button
                       type="button"
                       onClick={() => handlePayItem(item)}
-                      disabled={due <= 0 || payingItemId === item._id}
+                      disabled={item.requiresReplacement || due <= 0 || payingItemId === item._id}
                       className="flex-1 rounded-full bg-orange-500 px-2 py-1.5 text-[10px] font-bold text-white hover:bg-orange-600 disabled:bg-orange-300 sm:px-3 sm:py-2 sm:text-xs"
                     >
-                      {due <= 0 ? 'Paid' : payingItemId === item._id ? 'Paying...' : 'Pay'}
+                      {due <= 0 ? 'Paid' : item.requiresReplacement ? 'Replace first' : payingItemId === item._id ? 'Paying...' : 'Pay'}
                     </button>
                   </div>
                 </div>
@@ -1823,9 +1818,7 @@ const Orders = () => {
                       </div>
                       <div className="mt-3 flex justify-between gap-3">
                         <span className="text-slate-500">New item payment</span>
-                        <span className={`font-bold ${replacementWillBePaid ? 'text-emerald-700' : 'text-slate-700'}`}>
-                          {replacementWillBePaid ? formatCurrency(replacementSubtotal) : 'Waiting for payment'}
-                        </span>
+                        <span className="font-bold text-gray-700">Unpaid</span>
                       </div>
                       <div className="mt-3 flex justify-between gap-3">
                         <span className="text-slate-500">Remaining balance</span>

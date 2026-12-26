@@ -28,6 +28,7 @@ const Cart = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { items, totalAmount, totalItems, loading } = useSelector((state) => state.cart);
+  const hasUnavailableItems = items.some(item => item.isOutOfMarket);
   const { isAuthenticated, customer, loading: authLoading, error: authError } = useSelector((state) => state.auth);
   const { paymentLoading } = useSelector((state) => state.orders);
   const { account: walletAccount } = useSelector((state) => state.wallet);
@@ -575,6 +576,9 @@ const Cart = () => {
                 <div className="flex-1 min-w-0">
                   <Link to={`/product/${item.productId}`}>
                     <h3 className="font-medium text-gray-900 text-sm line-clamp-2">{item.productName}</h3>
+                    {item.isOutOfMarket && (
+                      <p className="mt-1 text-xs font-semibold text-red-700">Out of Market. Remove this item to continue.</p>
+                    )}
                   </Link>
                   {item.variationName && (
                     <p className="text-xs text-gray-500 mt-1">{item.variationName}</p>
@@ -596,7 +600,7 @@ const Cart = () => {
                     <div className="inline-flex items-center bg-orange-500 rounded-full overflow-hidden">
                       <button
                         onClick={() => handleQuantityChange(item.productId, item.quantity - 1, item.variationId || '')}
-                        disabled={loading}
+                        disabled={loading || item.isOutOfMarket}
                         className="px-3 py-2 text-white hover:bg-orange-600 disabled:opacity-50 transition-colors"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -608,7 +612,7 @@ const Cart = () => {
                       </span>
                       <button
                         onClick={() => handleQuantityChange(item.productId, item.quantity + 1, item.variationId || '')}
-                        disabled={loading}
+                        disabled={loading || item.isOutOfMarket}
                         className="px-3 py-2 text-white hover:bg-orange-600 disabled:opacity-50 transition-colors"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -927,7 +931,7 @@ const Cart = () => {
                 <button
                   type="button"
                   onClick={handleCreateOrderAfterTerms}
-                  disabled={!termsAccepted || processingPayment || paymentLoading}
+                  disabled={hasUnavailableItems || !termsAccepted || processingPayment || paymentLoading}
                   className={`w-full rounded-full py-3 text-sm font-medium transition-colors ${
                     termsAccepted
                       ? 'bg-orange-500 text-white hover:bg-orange-600'

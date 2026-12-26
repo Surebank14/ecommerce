@@ -160,7 +160,7 @@ const OrderConfirmation = () => {
   const remainingBalance = Number(order.installmentPlan?.remainingBalance || 0);
   const creditBalance = Number(order.installmentPlan?.creditBalance || 0);
   const hasOutOfMarketItems = order.items?.some((item) => item.requiresReplacement);
-  const canPayoffFromWallet = order.paymentType === 'installment'
+  const canPayoffFromWallet = order.paymentType === 'installment' && !hasOutOfMarketItems
     && remainingBalance > 0
     && walletBalance >= remainingBalance
     && !payoffLoading;
@@ -230,15 +230,15 @@ const OrderConfirmation = () => {
   const isBackofficeSBAccount = order.isBackofficeSBAccount || order.source === 'backoffice_sb_account';
   const canReviewExperience = !isBackofficeSBAccount && ['paid', 'partial'].includes(order.paymentStatus);
   const canReplaceItems = order.paymentType === 'installment'
-    && !isBackofficeSBAccount
+    && (!isBackofficeSBAccount || hasOutOfMarketItems)
     && (hasOutOfMarketItems || (order.paymentStatus !== 'paid' && remainingBalance > 0))
     && !['delivered', 'completed', 'shipped', 'cancelled'].includes(order.status);
   const isItemDelivered = (item) =>
     ['delivered', 'completed'].includes(item?.fulfillmentStatus);
   const canReplaceItem = (item) =>
-    canReplaceItems && (
+    canReplaceItems && !isItemDelivered(item) && (
       item.requiresReplacement ||
-      (order.paymentStatus !== 'paid' && remainingBalance > 0)
+      (!isBackofficeSBAccount && order.paymentStatus !== 'paid' && remainingBalance > 0)
     );
   const selectedReplacementProduct = products.find((product) => product._id === replacementProductId);
   const activeReplacementVariations = selectedReplacementProduct?.hasVariations && Array.isArray(selectedReplacementProduct.variations)
@@ -256,14 +256,8 @@ const OrderConfirmation = () => {
     : Number(order.totalAmount || 0);
   const replacePaidAmount = Number(replaceItem?.paidAmount || 0);
   const otherItemsPaidAmount = Math.max(0, orderItemsPaidAmount - replacePaidAmount);
-  const walletAfterOldPaymentReversal = walletBalance + replacePaidAmount;
-  const replacementWillBePaid = replacementSubtotal > 0 && walletAfterOldPaymentReversal >= replacementSubtotal;
-  const replacementPaidAmount = replacementWillBePaid ? replacementSubtotal : 0;
-  const replacementProjectedPaidAmount = otherItemsPaidAmount + replacementPaidAmount;
-  const replacementRemainingBalance = Math.max(0, replacementOrderTotal - replacementProjectedPaidAmount);
-  const projectedWalletBalance = replacementWillBePaid
-    ? walletAfterOldPaymentReversal - replacementSubtotal
-    : walletAfterOldPaymentReversal;
+  const projectedWalletBalance = walletBalance + replacePaidAmount;
+  const replacementRemainingBalance = Math.max(0, replacementOrderTotal - otherItemsPaidAmount);
 
   const openReplaceModal = (item) => {
     setReplaceItem(item);
@@ -298,6 +292,7 @@ const OrderConfirmation = () => {
       );
       setShowReplaceModal(false);
       setReplaceItem(null);
+      dispatch(fetchWalletRequest());
       dispatch(fetchOrderByNumberRequest({ orderNumber }));
     } catch (err) {
       setReplaceError(err.response?.data?.message || 'Failed to change product');
@@ -496,7 +491,7 @@ const OrderConfirmation = () => {
 
           {hasOutOfMarketItems && (
             <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-              Payment can continue, but this order cannot be supplied until the out-of-market product is replaced.
+              Replace out-of-market products before paying off the order or requesting delivery.
             </div>
           )}
 
@@ -724,9 +719,7 @@ const OrderConfirmation = () => {
                 )}
                 <div className="mt-2 flex justify-between gap-3">
                   <span className="text-gray-600">New item payment</span>
-                  <span className={`font-semibold ${replacementWillBePaid ? 'text-green-700' : 'text-gray-700'}`}>
-                    {replacementWillBePaid ? `₦${replacementSubtotal.toLocaleString()}` : 'Waiting for payment'}
-                  </span>
+                  <span className="font-bold text-gray-700">Unpaid</span>
                 </div>
                 <div className="mt-2 flex justify-between gap-3">
                   <span className="text-gray-600">New remaining balance</span>
