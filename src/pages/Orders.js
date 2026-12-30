@@ -8,6 +8,7 @@ import {
   fetchWalletRequest,
   initializeWalletFundingRequest,
 } from '../redux/slices/walletSlice';
+import { depositNeeded, fundingProgress, unpaidValue } from '../utils/orderBalance';
 import { API_URL, getAuthHeader } from '../utils/api';
 import { handleImageFallback, PRODUCT_FALLBACK_IMAGE, resolveImageUrl } from '../utils/image';
 import { calculateCustomerSellingPrice, getProductDisplayPrice } from '../utils/pricing';
@@ -578,13 +579,15 @@ const Orders = () => {
   const activeItems = items.filter(isActiveOrderItem);
   const deliveredItems = items.filter(isCollected);
   const activeItemsTotalAmount = activeItems.reduce((sum, item) => sum + Number(item.subtotal || 0), 0);
-  const activeItemsPaidAmount = activeItems.reduce((sum, item) => sum + Number(item.paidAmount || 0), 0);
-  const totalAmount = Number(activeOrder?.totalAmount || 0);
-  const totalPaid = Number(activeOrder?.installmentPlan?.totalPaid || 0);
-  const remainingBalance = Number(activeOrder?.installmentPlan?.remainingBalance ?? Math.max(0, totalAmount - totalPaid));
+  const unpaidTotal = activeItems.reduce((sum, item) => sum + unpaidValue(item), 0);
   const walletBalance = Number(account?.availableBalance || 0);
-  const progress = totalAmount > 0 ? Math.min(100, Math.round((totalPaid / totalAmount) * 100)) : 0;
+  const remainingBalance = depositNeeded(unpaidTotal, walletBalance);
+  const balanceLabel = amount => account?.availableBalance != null
+    ? formatCurrency(amount)
+    : walletLoading ? 'Loading…' : 'Unavailable';
   const allCollected = items.length > 0 && items.every(isCollected);
+  const progress = allCollected ? 100 : fundingProgress(activeItemsTotalAmount, remainingBalance);
+  const progressKnown = account?.availableBalance != null || unpaidTotal === 0;
   const collectionStatus = allCollected
     ? 'completed'
     : items.some(isCollected)
@@ -606,9 +609,9 @@ const Orders = () => {
     ? activeItemsTotalAmount - Number(replaceItem.subtotal || 0) + replacementSubtotal
     : activeItemsTotalAmount;
   const replacePaidAmount = Number(replaceItem?.paidAmount || 0);
-  const otherItemsPaidAmount = Math.max(0, activeItemsPaidAmount - replacePaidAmount);
+  const replacementUnpaidTotal = unpaidTotal - unpaidValue(replaceItem) + replacementSubtotal;
   const projectedWalletBalance = walletBalance + replacePaidAmount;
-  const replacementRemainingBalance = Math.max(0, replacementOrderTotal - otherItemsPaidAmount);
+  const replacementRemainingBalance = depositNeeded(replacementUnpaidTotal, projectedWalletBalance);
   const replacementReadyForSummary = Boolean(
     selectedReplacementProduct && (activeReplacementVariations.length === 0 || replacementVariationId)
   );
@@ -1053,25 +1056,36 @@ const Orders = () => {
             <div className="grid grid-cols-2 gap-2 sm:gap-4">
               <div className="rounded-xl bg-purple-700 p-3 text-purple-50 shadow-sm sm:rounded-2xl sm:p-4">
                 <p className="text-[10px] font-medium uppercase tracking-wide text-purple-200 sm:text-xs">Wallet Balance</p>
-                <p className="mt-1 text-lg font-bold sm:mt-2 sm:text-2xl">{formatCurrency(walletBalance)}</p>
+                <p className="mt-1 text-lg font-bold sm:mt-2 sm:text-2xl">{balanceLabel(walletBalance)}</p>
               </div>
               <div className="rounded-xl border border-sky-100 bg-sky-100 p-3 sm:rounded-2xl sm:p-4">
                 <p className="text-[10px] font-medium uppercase tracking-wide text-sky-700 sm:text-xs">Remaining Balance</p>
-                <p className="mt-1 text-lg font-bold text-sky-950 sm:mt-2 sm:text-2xl">{formatCurrency(remainingBalance)}</p>
+                <p className="mt-1 text-lg font-bold text-sky-950 sm:mt-2 sm:text-2xl">{balanceLabel(remainingBalance)}</p>
+                {account?.availableBalance != null && unpaidTotal > 0 && (
+                  <p className="mt-1 text-xs text-sky-800">
+                    {remainingBalance > 0
+                      ? 'Extra deposit needed after using your wallet.'
+                      : 'Your wallet covers this order. Select Pay to pay for each unpaid item.'}
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="mt-3 hidden sm:mt-6 lg:block">
+            <div className="mt-3 sm:mt-6">
               <div className="mb-1.5 flex items-center justify-between gap-3 sm:mb-2 sm:gap-4">
                 <p className="text-xs font-semibold text-slate-800 sm:text-sm">Payment Progress</p>
-                <p className="text-xs font-bold text-purple-700 sm:text-sm">{progress}%</p>
+                <p className="text-xs font-bold text-purple-700 sm:text-sm">{progressKnown ? `${progress}%` : '—'}</p>
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-100 sm:h-3">
+              <div role="progressbar" aria-label="Payment Progress" aria-valuenow={progressKnown ? progress : undefined}
+                className="h-2 overflow-hidden rounded-full bg-slate-100 sm:h-3">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-orange-500 via-purple-600 to-emerald-500"
-                  style={{ width: `${progress}%` }}
+                  style={{ width: `${progressKnown ? progress : 0}%` }}
                 />
               </div>
+              {!allCollected && (
+                <p className="mt-1 text-xs text-slate-600">Includes product payments and available wallet funds.</p>
+              )}
               <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] leading-4 text-slate-500 sm:mt-3 sm:gap-2 sm:text-xs">
                 <span>Created: {formatDate(activeOrder.createdAt)}</span>
                 <span className="hidden sm:inline">•</span>
@@ -1396,24 +1410,6 @@ const Orders = () => {
 
           </section>
         )}
-
-        <section className="mt-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:rounded-3xl sm:p-5 lg:hidden">
-          <div className="mb-1.5 flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold text-slate-800">Payment Progress</p>
-            <p className="text-xs font-bold text-purple-700">{progress}%</p>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-orange-500 via-purple-600 to-emerald-500"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] leading-4 text-slate-500">
-            <span>Created: {formatDate(activeOrder.createdAt)}</span>
-            <span>Shipping: {activeOrder.shippingAddress || 'Not provided'}</span>
-            <span className="capitalize">Collection: {collectionStatus}</span>
-          </div>
-        </section>
 
         {previousSBAccountsSection}
 
@@ -1822,11 +1818,11 @@ const Orders = () => {
                       </div>
                       <div className="mt-3 flex justify-between gap-3">
                         <span className="text-slate-500">Remaining balance</span>
-                        <span className="font-bold text-amber-700">{formatCurrency(replacementRemainingBalance)}</span>
+                        <span className="font-bold text-amber-700">{balanceLabel(replacementRemainingBalance)}</span>
                       </div>
                       <div className="mt-3 flex justify-between gap-3">
                         <span className="text-slate-500">Wallet after change</span>
-                        <span className="font-bold text-purple-700">{formatCurrency(projectedWalletBalance)}</span>
+                        <span className="font-bold text-purple-700">{balanceLabel(projectedWalletBalance)}</span>
                       </div>
                     </div>
                   </div>
